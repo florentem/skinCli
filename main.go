@@ -38,10 +38,6 @@ func main() {
 		}
 		return
 
-	case "export":
-		runExport(os.Args[2:], cfg)
-		return
-
 	case "apply":
 		runApply(os.Args[2:], cfg)
 		return
@@ -65,33 +61,8 @@ func main() {
 	}
 }
 
-func runExport(args []string, cfg config.Config) {
-	pos, opts, outPath, err := parseHeadArgs(args, cfg, true)
-	if err != nil || len(pos) != 1 {
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		}
-		fmt.Fprintln(os.Stderr, "Usage: skinCli export <username|uuid> [-o file] [--scale 1..4] [--view front|right|back|left] [--no-overlay] [--bg]")
-		os.Exit(2)
-	}
-
-	player, err := loadPlayer(pos[0])
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
-
-	if err := fetch.ExportHead(player, opts, outPath); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
-	if outPath != "" {
-		fmt.Printf("Exported %s head to %s\n", player.Username, outPath)
-	}
-}
-
 func runApply(args []string, cfg config.Config) {
-	pos, opts, _, err := parseHeadArgs(args, cfg, false)
+	pos, opts, err := parseHeadArgs(args, cfg)
 	if err != nil || len(pos) != 2 {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -137,13 +108,12 @@ func runApply(args []string, cfg config.Config) {
 	}
 }
 
-func parseHeadArgs(args []string, cfg config.Config, allowOutput bool) ([]string, skin.HeadOptions, string, error) {
+func parseHeadArgs(args []string, cfg config.Config) ([]string, skin.HeadOptions, error) {
 	opts := skin.HeadOptions{
 		Yaw:         skin.YawFront,
 		Scale:       4,
 		ShowOverlay: true,
 	}
-	var outPath string
 	var pos []string
 
 	for i := 0; i < len(args); i++ {
@@ -153,53 +123,45 @@ func parseHeadArgs(args []string, cfg config.Config, allowOutput bool) ([]string
 			opts.ShowOverlay = false
 		case a == "--bg":
 			opts.Bg = cfg.BackgroundColor()
-		case allowOutput && (a == "-o" || a == "--out"):
-			if i+1 >= len(args) {
-				return nil, opts, "", fmt.Errorf("missing value for %s", a)
-			}
-			i++
-			outPath = args[i]
-		case allowOutput && (strings.HasPrefix(a, "-o=") || strings.HasPrefix(a, "--out=")):
-			outPath = strings.SplitN(a, "=", 2)[1]
 		case a == "--scale":
 			if i+1 >= len(args) {
-				return nil, opts, "", fmt.Errorf("missing value for --scale")
+				return nil, opts, fmt.Errorf("missing value for --scale")
 			}
 			i++
 			n, err := strconv.Atoi(args[i])
 			if err != nil || n < 1 || n > 4 {
-				return nil, opts, "", fmt.Errorf("scale must be 1..4")
+				return nil, opts, fmt.Errorf("scale must be 1..4")
 			}
 			opts.Scale = n
 		case strings.HasPrefix(a, "--scale="):
 			n, err := strconv.Atoi(strings.SplitN(a, "=", 2)[1])
 			if err != nil || n < 1 || n > 4 {
-				return nil, opts, "", fmt.Errorf("scale must be 1..4")
+				return nil, opts, fmt.Errorf("scale must be 1..4")
 			}
 			opts.Scale = n
 		case a == "--view":
 			if i+1 >= len(args) {
-				return nil, opts, "", fmt.Errorf("missing value for --view")
+				return nil, opts, fmt.Errorf("missing value for --view")
 			}
 			i++
 			yaw, err := parseYaw(args[i])
 			if err != nil {
-				return nil, opts, "", err
+				return nil, opts, err
 			}
 			opts.Yaw = yaw
 		case strings.HasPrefix(a, "--view="):
 			yaw, err := parseYaw(strings.SplitN(a, "=", 2)[1])
 			if err != nil {
-				return nil, opts, "", err
+				return nil, opts, err
 			}
 			opts.Yaw = yaw
 		case strings.HasPrefix(a, "-"):
-			return nil, opts, "", fmt.Errorf("unknown flag %s", a)
+			return nil, opts, fmt.Errorf("unknown flag %s", a)
 		default:
 			pos = append(pos, a)
 		}
 	}
-	return pos, opts, outPath, nil
+	return pos, opts, nil
 }
 
 func parseYaw(s string) (skin.Yaw, error) {
@@ -246,10 +208,9 @@ func isTerminal(f *os.File) bool {
 
 func printUsage() {
 	fmt.Fprintln(os.Stderr, "Usage:")
-	fmt.Fprintln(os.Stderr, "  skinCli <username|uuid>                      View skin and username history")
-	fmt.Fprintln(os.Stderr, "  skinCli config                               Open interactive settings")
-	fmt.Fprintln(os.Stderr, "  skinCli export <username|uuid> [flags]       Export head (ANSI or .png)")
-	fmt.Fprintln(os.Stderr, "  skinCli apply <fastfetch|neofetch> <user>    Apply head to fetch config")
+	fmt.Fprintln(os.Stderr, "  skinCli <username|uuid>                    View skin and username history")
+	fmt.Fprintln(os.Stderr, "  skinCli config                             Open interactive settings")
+	fmt.Fprintln(os.Stderr, "  skinCli apply <fastfetch|neofetch> <user>  Apply head to fetch config")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "Viewer controls:")
 	fmt.Fprintln(os.Stderr, "  ←/→/↑/↓  Rotate view cube (sides, top, bottom)")

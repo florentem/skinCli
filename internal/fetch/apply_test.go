@@ -3,7 +3,6 @@ package fetch
 import (
 	"image"
 	"image/color"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,41 +21,6 @@ func dummyPlayer() *model.Player {
 	}
 	img.SetNRGBA(40, 8, color.NRGBA{R: 255, G: 215, B: 0, A: 255})
 	return &model.Player{Username: "Test", Model: model.ModelClassic, Skin: img}
-}
-
-func TestExportHeadTextAndPNG(t *testing.T) {
-	p := dummyPlayer()
-	dir := t.TempDir()
-
-	txtPath := filepath.Join(dir, "head.txt")
-	if err := ExportHead(p, skin.HeadOptions{Scale: 4, ShowOverlay: true}, txtPath); err != nil {
-		t.Fatalf("ExportHead txt failed: %v", err)
-	}
-	raw, err := os.ReadFile(txtPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
-	if len(lines) != 18 {
-		t.Fatalf("expected 18 lines at scale 4, got %d", len(lines))
-	}
-
-	pngPath := filepath.Join(dir, "head.png")
-	if err := ExportHead(p, skin.HeadOptions{Scale: 4, ShowOverlay: true}, pngPath); err != nil {
-		t.Fatalf("ExportHead png failed: %v", err)
-	}
-	f, err := os.Open(pngPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	decoded, err := png.Decode(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decoded.Bounds().Dx() != 288 || decoded.Bounds().Dy() != 288 {
-		t.Fatalf("expected 288x288 PNG, got %dx%d", decoded.Bounds().Dx(), decoded.Bounds().Dy())
-	}
 }
 
 func TestApplyFastfetchJSONC(t *testing.T) {

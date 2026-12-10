@@ -19,23 +19,7 @@ import (
 
 const pngUpscaleFactor = 8
 
-// ExportHead renders the player's head to stdout or writes a text/PNG file.
-func ExportHead(player *model.Player, opts skin.HeadOptions, outPath string) error {
-	if player == nil || player.Skin == nil {
-		return errors.New("player has no skin texture")
-	}
-	if outPath == "" {
-		fmt.Println(skin.RenderHead(player.Skin, opts))
-		return nil
-	}
-	if strings.EqualFold(filepath.Ext(outPath), ".png") {
-		return writeHeadPNG(outPath, player, opts)
-	}
-	content := skin.RenderHead(player.Skin, opts) + "\n"
-	return writeFileAtomic(outPath, []byte(content))
-}
-
-// ApplyFastfetch exports the head logo and updates fastfetch config safely.
+// ApplyFastfetch writes the head logo and updates fastfetch config safely.
 func ApplyFastfetch(player *model.Player, opts skin.HeadOptions) (logoPath, cfgPath string, err error) {
 	if player == nil || player.Skin == nil {
 		return "", "", errors.New("player has no skin texture")

@@ -1,6 +1,6 @@
 # skinCli
 
-Terminal Minecraft profile viewer showing username history, a 6-plane orthographic skin render, cape toggle, and head export for fastfetch/neofetch.
+Terminal Minecraft profile viewer showing username history, a 6-plane orthographic skin render, cape toggle, and head integration for fastfetch/neofetch.
 
 ## Features
 
@@ -8,7 +8,7 @@ Terminal Minecraft profile viewer showing username history, a 6-plane orthograph
 - Renders skins in TrueColor half-blocks (`2x` subpixel mode with `+0.5px` 2nd-layer protrusion, automatic `1x` fallback in small terminals, `64x64` and `64x32` skins, Classic and Slim arms).
 - Supports all 6 orthographic planes via a View Cube (`FRONT`, `RIGHT`, `BACK`, `LEFT`, `TOP`, `BOT`) and toggles capes on the back view.
 - Interactive settings menu (`skinCli config` or `s`) with a 5x5 HSL background color cube, scale mode, date format, and frame border toggle persisted to `~/.config/skinCli/config.json`.
-- Exports the player's head (`ANSI` text or `.png`) and applies it directly to `fastfetch` or `neofetch`.
+- Applies a player's head directly as the logo in `fastfetch` or `neofetch` configs.
 
 ## Installation
 
@@ -37,7 +37,6 @@ go build -o skinCli .
 ```sh
 skinCli <username|uuid>
 skinCli config
-skinCli export <username|uuid> [-o file] [--scale 1..4] [--view front|right|back|left] [--no-overlay] [--bg]
 skinCli apply <fastfetch|neofetch> <username|uuid> [--scale 1..4] [--view front|right|back|left] [--no-overlay] [--bg]
 ```
 
