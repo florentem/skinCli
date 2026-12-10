@@ -1,0 +1,135 @@
+name: Release Build (Manual)
+
+# Manual release workflow. Run from main: GitHub Actions -> Release Build (Manual) -> Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (for example v0.1.0)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark GitHub draft release as prerelease"
+        required: false
+        default: false
+        type: boolean
+      create_draft_release:
+        description: "Create a DRAFT GitHub release with attached artifacts"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify-branch:
+    name: Verify main branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce main branch dispatch
+        run: |
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "::error::Manual release workflow must be dispatched from refs/heads/main (got ${{ github.ref }})."
+            exit 1
+          fi
+          TAG="${{ inputs.tag }}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid tag '$TAG'. Expected semver tag such as v0.1.0."
+            exit 1
+          fi
+
+  build:
+    name: Build & Test (Linux / Windows / macOS)
+    needs: verify-branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Test and vet
+        run: |
+          test -z "$(gofmt -l .)"
+          go mod verify
+          go test -count=1 -race ./...
+          go vet ./...
+
+      - name: Cross-compile binaries (CGO_ENABLED=0)
+        run: |
+          mkdir -p dist
+          TARGETS=(
+            "linux amd64"
+            "linux arm64"
+            "windows amd64"
+            "windows arm64"
+            "darwin amd64"
+            "darwin arm64"
+          )
+          for target in "${TARGETS[@]}"; do
+            set -- $target
+            os="$1"
+            arch="$2"
+            ext=""
+            if [ "$os" = "windows" ]; then
+              ext=".exe"
+            fi
+            out="dist/skinCli-${os}-${arch}${ext}"
+            echo "Building $out"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -ldflags="-s -w" -o "$out" .
+          done
+          (cd dist && sha256sum skinCli-* > SHA256SUMS.txt)
+
+      - name: Attest binary provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        with:
+          subject-path: dist/skinCli-*
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: skinCli-binaries
+          path: dist/*
+          if-no-files-found: error
+
+  draft-release:
+    name: Create Draft GitHub Release
+    needs: [verify-branch, build]
+    if: ${{ inputs.create_draft_release && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: skinCli-binaries
+          path: release-assets
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          cd release-assets
+          FLAGS=(--repo "${{ github.repository }}" --draft --target "${{ github.sha }}" --title "skinCli $TAG" --notes "Release build from main ($TAG).")
+          if [ "$PRERELEASE" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+          gh release create "$TAG" "${FLAGS[@]}" ./*

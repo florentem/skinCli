@@ -1,0 +1,5 @@
+skinCli
+skinCli.exe
+dist/
+release-assets/
+.DS_Store
