@@ -127,9 +127,9 @@ func (m Model) useHiRes() bool {
 			return true
 		}
 		if m.width > 0 && m.width < 78 {
-			return m.height >= 54
+			return m.height >= 52
 		}
-		return m.height >= 39
+		return m.height >= 38
 	}
 }
 
@@ -150,12 +150,12 @@ func (m Model) historyPageSize() int {
 	if m.height <= 0 {
 		return 20
 	}
-	avail := m.height - 10
+	avail := m.height - 13
 	if m.width > 0 && m.width < 78 {
 		if m.useHiRes() {
-			avail -= 39
+			avail -= 35
 		} else {
-			avail -= 22
+			avail -= 18
 		}
 	}
 	if avail < 4 {
@@ -197,47 +197,53 @@ func (m Model) View() string {
 		return compactBox.Render(body)
 	}
 
-	skinCol := m.renderSkinPanel()
+	spriteBox := lipgloss.NewStyle().Width(36).Align(lipgloss.Center).Render(m.renderedSkin())
 	infoCol := m.renderInfoPanel()
+	cube := skin.RenderViewCube(m.view)
+	hintsBlock := m.renderHintsBlock()
 
-	var body string
+	useBorder := m.cfg.Border && (m.height == 0 || (m.useHiRes() && m.height >= 41) || (!m.useHiRes() && m.height >= 24))
+	hasGap := m.height == 0 || (m.useHiRes() && m.height >= 40) || (!m.useHiRes() && m.height >= 23)
+
+	var content string
 	if m.width > 0 && m.width < 78 {
-		body = lipgloss.JoinVertical(lipgloss.Left, skinCol, "", infoCol)
+		var bottom string
+		if m.width < 46 {
+			bottom = lipgloss.JoinVertical(lipgloss.Center, cube, hintsBlock)
+		} else {
+			bottom = lipgloss.JoinHorizontal(lipgloss.Center, cube, "   ", hintsBlock)
+		}
+		content = lipgloss.JoinVertical(lipgloss.Left, spriteBox, "", infoCol, "", bottom)
 	} else {
-		body = lipgloss.JoinHorizontal(lipgloss.Top, skinCol, "  ", infoCol)
+		topRow := lipgloss.JoinHorizontal(lipgloss.Top, spriteBox, "  ", infoCol)
+		cubeBox := lipgloss.NewStyle().Width(36).Align(lipgloss.Center).Render(cube)
+		bottomRow := lipgloss.JoinHorizontal(lipgloss.Center, cubeBox, "  ", hintsBlock)
+		if hasGap {
+			content = lipgloss.JoinVertical(lipgloss.Left, topRow, "", bottomRow)
+		} else {
+			content = lipgloss.JoinVertical(lipgloss.Left, topRow, bottomRow)
+		}
 	}
 
-	hints := []keyHint{{"←/→/↑/↓", "rotate"}}
-	if len(m.player.History) > m.historyPageSize() {
-		hints = append(hints, keyHint{"PgUp/PgDn", "history"})
-	}
-	hints = append(hints, keyHint{"o", "overlay"})
-	if m.player.Cape != nil {
-		hints = append(hints, keyHint{"c", "cape"})
-	}
-	hints = append(hints, keyHint{"s", "settings"}, keyHint{"q", "quit"})
-	footer := renderHints(hints...)
-
-	useBorder := m.cfg.Border && (m.height == 0 || (m.useHiRes() && m.height >= 43) || (!m.useHiRes() && m.height >= 26))
 	if !useBorder {
-		content := lipgloss.JoinVertical(lipgloss.Left, body, footer)
 		return compactBox.Render(content)
 	}
-
-	content := lipgloss.JoinVertical(lipgloss.Left, body, "", footer)
 	return borderStyle.Render(content)
 }
 
-func (m Model) renderSkinPanel() string {
-	sprite := m.renderedSkin()
-	spriteBox := lipgloss.NewStyle().Width(36).Align(lipgloss.Center).Render(sprite)
-	cube := skin.RenderViewCube(m.view)
-
-	parts := []string{spriteBox}
-	if m.height == 0 || m.height >= 42 {
-		parts = append(parts, "")
+func (m Model) renderHintsBlock() string {
+	line1 := []keyHint{{"←/→/↑/↓", "rotate"}, {"o", "overlay"}}
+	if m.player.Cape != nil {
+		line1 = append(line1, keyHint{"c", "cape"})
 	}
-	parts = append(parts, cube)
+
+	var line2 []keyHint
+	if len(m.player.History) > m.historyPageSize() {
+		line2 = append(line2, keyHint{"PgUp/PgDn", "history"})
+	}
+	line2 = append(line2, keyHint{"s", "settings"}, keyHint{"q", "quit"})
+
+	lines := []string{renderHints(line1...), renderHints(line2...)}
 
 	var offFlags []string
 	if !m.showOverlay {
@@ -247,9 +253,9 @@ func (m Model) renderSkinPanel() string {
 		offFlags = append(offFlags, "cape off")
 	}
 	if len(offFlags) > 0 {
-		parts = append(parts, mutedStyle.Render(strings.Join(offFlags, " · ")))
+		lines = append(lines, mutedStyle.Render(strings.Join(offFlags, " · ")))
 	}
-	return lipgloss.JoinVertical(lipgloss.Center, parts...)
+	return strings.Join(lines, "\n")
 }
 
 func (m Model) renderInfoPanel() string {
