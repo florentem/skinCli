@@ -72,7 +72,7 @@ func TestApplyFastfetchJSONC(t *testing.T) {
 	}
 }
 
-func TestApplyNeofetch(t *testing.T) {
+func TestApplyNeofetchIdempotent(t *testing.T) {
 	cfgHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfgHome)
 
@@ -80,21 +80,28 @@ func TestApplyNeofetch(t *testing.T) {
 	if err := os.MkdirAll(nfDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	orig := "image_backend=\"kitty\"\nimage_source=\"auto\"\n"
+	orig := "image_backend=\"chafa\"\nimage_source=\"/tmp/old.png\"\n"
 	confPath := filepath.Join(nfDir, "config.conf")
 	if err := os.WriteFile(confPath, []byte(orig), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	asset, outCfg, _, err := ApplyNeofetch(dummyPlayer(), skin.HeadOptions{Scale: 4, ShowOverlay: true})
-	if err != nil {
-		t.Fatalf("ApplyNeofetch failed: %v", err)
+	for _, scale := range []int{4, 2} {
+		asset, outCfg, _, err := ApplyNeofetch(dummyPlayer(), skin.HeadOptions{Scale: scale, ShowOverlay: true})
+		if err != nil {
+			t.Fatalf("ApplyNeofetch failed: %v", err)
+		}
+		if outCfg != confPath || !strings.HasSuffix(asset, "skincli-head.txt") {
+			t.Fatalf("unexpected outputs: asset=%s cfg=%s", asset, outCfg)
+		}
 	}
-	if outCfg != confPath || !strings.HasSuffix(asset, ".png") {
-		t.Fatalf("unexpected outputs: asset=%s cfg=%s", asset, outCfg)
+
+	gotBytes, _ := os.ReadFile(confPath)
+	got := string(gotBytes)
+	if strings.Count(got, neofetchBlockStart) != 1 {
+		t.Fatalf("expected exactly 1 skinCli block after repeated apply, got:\n%s", got)
 	}
-	got, _ := os.ReadFile(confPath)
-	if !strings.Contains(string(got), asset) {
-		t.Fatalf("expected config.conf to reference %s:\n%s", asset, string(got))
+	if !strings.Contains(got, "ascii_len=18") || !strings.Contains(got, `image_backend="ascii"`) {
+		t.Fatalf("expected updated ascii_len=18 and image_backend=ascii, got:\n%s", got)
 	}
 }

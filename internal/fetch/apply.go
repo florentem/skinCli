@@ -1,13 +1,10 @@
 package fetch
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image/png"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -17,7 +14,10 @@ import (
 	"github.com/florentem/skinCli/internal/skin"
 )
 
-const pngUpscaleFactor = 8
+const (
+	neofetchBlockStart = "# >>> skinCli >>>"
+	neofetchBlockEnd   = "# <<< skinCli <<<"
+)
 
 // ApplyFastfetch writes the head logo and updates fastfetch config safely.
 func ApplyFastfetch(player *model.Player, opts skin.HeadOptions) (logoPath, cfgPath string, err error) {
@@ -91,7 +91,7 @@ func ApplyFastfetch(player *model.Player, opts skin.HeadOptions) (logoPath, cfgP
 	return logoPath, jsoncPath, nil
 }
 
-// ApplyNeofetch exports head PNG and ANSI files and updates neofetch config.conf.
+// ApplyNeofetch writes the TrueColor ANSI head logo and configures neofetch to render it without terminal size queries.
 func ApplyNeofetch(player *model.Player, opts skin.HeadOptions) (assetPath, cfgPath, note string, err error) {
 	if player == nil || player.Skin == nil {
 		return "", "", "", errors.New("player has no skin texture")
@@ -101,13 +101,9 @@ func ApplyNeofetch(player *model.Player, opts skin.HeadOptions) (assetPath, cfgP
 		return "", "", "", err
 	}
 	dir := filepath.Join(cfgBase, "neofetch")
-	pngPath := filepath.Join(dir, "skincli-head.png")
-	txtPath := filepath.Join(dir, "skincli-head.txt")
+	assetPath = filepath.Join(dir, "skincli-head.txt")
 
-	if err := writeHeadPNG(pngPath, player, opts); err != nil {
-		return "", "", "", err
-	}
-	if err := writeFileAtomic(txtPath, []byte(skin.RenderHead(player.Skin, opts)+"\n")); err != nil {
+	if err := writeFileAtomic(assetPath, []byte(skin.RenderHead(player.Skin, opts)+"\n")); err != nil {
 		return "", "", "", err
 	}
 
@@ -124,39 +120,12 @@ func ApplyNeofetch(player *model.Player, opts skin.HeadOptions) (assetPath, cfgP
 		raw = string(b)
 	}
 
-	backend := detectNeofetchBackend(raw)
-	usePNG := isImageBackend(backend)
-	setBackend := ""
-
-	if !usePNG {
-		if _, err := exec.LookPath("chafa"); err == nil {
-			backend = "chafa"
-			setBackend = "chafa"
-			usePNG = true
-		}
-	}
-
-	if usePNG {
-		assetPath = pngPath
-	} else {
-		assetPath = txtPath
-		note = "note: vanilla neofetch ascii backend may misalign 24-bit ANSI sequences; install chafa or use a PNG image_backend (chafa/kitty/sixel)"
-	}
-
-	updated := updateNeofetchConf(raw, setBackend, assetPath)
+	headCols := skin.HeadWidth(opts.Scale)
+	updated := updateNeofetchConf(raw, assetPath, headCols)
 	if err := writeFileAtomic(cfgPath, []byte(updated)); err != nil {
 		return "", "", "", err
 	}
-	return assetPath, cfgPath, note, nil
-}
-
-func writeHeadPNG(path string, player *model.Player, opts skin.HeadOptions) error {
-	head := skin.UpscaleNearest(skin.ComposeHead(player.Skin, opts), pngUpscaleFactor)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, head); err != nil {
-		return err
-	}
-	return writeFileAtomic(path, buf.Bytes())
+	return assetPath, cfgPath, "", nil
 }
 
 func updateFastfetchJSON(raw []byte, logoPath string) ([]byte, error) {
@@ -344,52 +313,40 @@ func matchBrace(src string, start int) int {
 	return -1
 }
 
-var (
-	neofetchBackendRe = regexp.MustCompile(`(?m)^\s*image_backend=["']?([^"'\s#]+)["']?`)
-	neofetchSourceRe  = regexp.MustCompile(`(?m)^\s*image_source=.*$`)
-)
+var neofetchBlockRe = regexp.MustCompile(`(?s)\n?` + regexp.QuoteMeta(neofetchBlockStart) + `.*?` + regexp.QuoteMeta(neofetchBlockEnd) + `\n?`)
 
-func detectNeofetchBackend(conf string) string {
-	m := neofetchBackendRe.FindStringSubmatch(conf)
-	if len(m) >= 2 {
-		return strings.ToLower(m[1])
+func updateNeofetchConf(src, assetPath string, width int) string {
+	cleaned := strings.TrimRight(neofetchBlockRe.ReplaceAllString(src, "\n"), "\n")
+
+	block := fmt.Sprintf(`%s
+image_backend="ascii"
+image_source=%s
+if ! declare -f _skincli_orig_print_ascii >/dev/null && declare -f print_ascii >/dev/null; then
+    eval "_skincli_orig_$(declare -f print_ascii)"
+fi
+print_ascii() {
+    if [[ -f "$image_source" && "$image_source" == */skincli-head.txt ]]; then
+        ascii_data="$(< "$image_source")"
+        lines=0
+        while IFS= read -r _; do ((++lines)); done <<< "$ascii_data"
+        ascii_len=%d
+        ((text_padding=ascii_len+gap))
+        printf '%%s\e[0m\n' "$ascii_data"
+        return
+    fi
+    _skincli_orig_print_ascii
+}
+%s
+`, neofetchBlockStart, bashSingleOrDoubleQuote(assetPath), width, neofetchBlockEnd)
+
+	if cleaned == "" {
+		return block
 	}
-	return "ascii"
+	return cleaned + "\n\n" + block
 }
 
-func isImageBackend(backend string) bool {
-	switch backend {
-	case "chafa", "kitty", "sixel", "w3m", "iterm2", "ueberzug", "tycat", "pixterm", "catimg":
-		return true
-	default:
-		return false
-	}
-}
-
-func updateNeofetchConf(src, setBackend, sourcePath string) string {
-	out := src
-	if setBackend != "" {
-		line := fmt.Sprintf(`image_backend="%s"`, setBackend)
-		if neofetchBackendRe.MatchString(out) {
-			out = neofetchBackendRe.ReplaceAllString(out, line)
-		} else {
-			out = ensureTrailingNewline(out) + line + "\n"
-		}
-	}
-	srcLine := fmt.Sprintf(`image_source="%s"`, sourcePath)
-	if neofetchSourceRe.MatchString(out) {
-		out = neofetchSourceRe.ReplaceAllString(out, srcLine)
-	} else {
-		out = ensureTrailingNewline(out) + srcLine + "\n"
-	}
-	return out
-}
-
-func ensureTrailingNewline(s string) string {
-	if s == "" || strings.HasSuffix(s, "\n") {
-		return s
-	}
-	return s + "\n"
+func bashSingleOrDoubleQuote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`, "`", "\\`").Replace(s) + `"`
 }
 
 func backupOnce(path string) error {

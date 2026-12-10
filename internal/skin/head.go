@@ -7,7 +7,7 @@ import (
 	"github.com/florentem/skinCli/internal/model"
 )
 
-// HeadOptions configures head-only export rendering for fetch tools.
+// HeadOptions configures head-only rendering for fetch tools.
 type HeadOptions struct {
 	Yaw         Yaw
 	Scale       int // 1..4
@@ -15,20 +15,13 @@ type HeadOptions struct {
 	Bg          *color.NRGBA
 }
 
-// ComposeHead builds the scaled pixel grid of the character's head only.
-func ComposeHead(skinImg image.Image, opts HeadOptions) image.Image {
-	g := buildHeadGrid(skinImg, opts)
-	out := image.NewNRGBA(image.Rect(0, 0, g.w, g.h))
-	for y := 0; y < g.h; y++ {
-		for x := 0; x < g.w; x++ {
-			c := g.at(x, y)
-			if opts.Bg != nil {
-				c = BlendOver(*opts.Bg, c)
-			}
-			out.SetNRGBA(x, y, c)
-		}
+// HeadWidth returns the terminal column width of a rendered head for the given scale.
+func HeadWidth(scale int) int {
+	if scale < 1 || scale > 4 {
+		scale = 4
 	}
-	return out
+	pad := scale / 2
+	return scale*8 + 2*pad
 }
 
 // RenderHead renders only the head into ANSI TrueColor half-block lines.
@@ -36,34 +29,13 @@ func RenderHead(skinImg image.Image, opts HeadOptions) string {
 	return renderGrid(buildHeadGrid(skinImg, opts), opts.Bg)
 }
 
-// UpscaleNearest scales an image by an integer factor with sharp pixel edges.
-func UpscaleNearest(src image.Image, factor int) image.Image {
-	if factor <= 1 || src == nil {
-		return src
-	}
-	b := src.Bounds()
-	w, h := b.Dx(), b.Dy()
-	dst := image.NewNRGBA(image.Rect(0, 0, w*factor, h*factor))
-	for y := 0; y < h*factor; y++ {
-		sy := b.Min.Y + y/factor
-		for x := 0; x < w*factor; x++ {
-			sx := b.Min.X + x/factor
-			dst.SetNRGBA(x, y, color.NRGBAModel.Convert(src.At(sx, sy)).(color.NRGBA))
-		}
-	}
-	return dst
-}
-
 func buildHeadGrid(img image.Image, opts HeadOptions) pixelGrid {
 	scale := opts.Scale
-	if scale < 1 {
-		scale = 4
-	}
-	if scale > 4 {
+	if scale < 1 || scale > 4 {
 		scale = 4
 	}
 	pad := scale / 2
-	size := scale*8 + 2*pad
+	size := HeadWidth(scale)
 	grid := newPixelGrid(size, size)
 	if img == nil {
 		return grid
@@ -98,7 +70,7 @@ func buildHeadGrid(img image.Image, opts HeadOptions) pixelGrid {
 
 	blit(pad, pad, scale*8, scale*8, uv.headBase.forYaw(opts.Yaw))
 	if opts.ShowOverlay {
-		blit(0, 0, scale*8+2*pad, scale*8+2*pad, uv.headOverlay.forYaw(opts.Yaw))
+		blit(0, 0, size, size, uv.headOverlay.forYaw(opts.Yaw))
 	}
 	return grid
 }
