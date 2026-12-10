@@ -40,6 +40,22 @@ skinCli config
 skinCli apply <fastfetch|neofetch> <username|uuid> [--scale 1..4] [--view front|right|back|left] [--no-overlay] [--bg]
 ```
 
+### One-shot apply (without installing)
+
+Downloads the release binary to a temporary directory, verifies SHA256, runs `apply`, and removes the binary afterwards.
+
+Linux / macOS (`bash`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/florentem/skinCli/main/apply.sh | bash -s -- fastfetch <username|uuid>
+```
+
+Windows (`PowerShell`):
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/florentem/skinCli/main/apply.ps1))) fastfetch <username|uuid>
+```
+
 ## Controls
 
 Hotkeys work on both QWERTY and Russian (ЙЦУКЕН) layouts.
